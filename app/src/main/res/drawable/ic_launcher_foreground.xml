@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer mesh ring -->
+    <path
+        android:strokeColor="#168BFF"
+        android:strokeWidth="2.5"
+        android:pathData="M54,24 L79,39 L79,69 L54,84 L29,69 L29,39 Z" />
+    <!-- Relay links -->
+    <path
+        android:strokeColor="#00D4FF"
+        android:strokeWidth="2"
+        android:pathData="M54,54 L54,28 M54,54 L75,67 M54,54 L33,67" />
+    <!-- Center hub node -->
+    <path
+        android:fillColor="#00D4FF"
+        android:pathData="M54,47 A7,7 0 1,0 54,61 A7,7 0 1,0 54,47 Z" />
+    <!-- Peripheral nodes -->
+    <path
+        android:fillColor="#168BFF"
+        android:pathData="M54,24 A4,4 0 1,0 54,32 A4,4 0 1,0 54,24 Z" />
+    <path
+        android:fillColor="#168BFF"
+        android:pathData="M75,63 A4,4 0 1,0 75,71 A4,4 0 1,0 75,63 Z" />
+    <path
+        android:fillColor="#168BFF"
+        android:pathData="M33,63 A4,4 0 1,0 33,71 A4,4 0 1,0 33,63 Z" />
+</vector>
+
