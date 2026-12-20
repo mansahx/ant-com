@@ -36,12 +36,14 @@ class LocalPreferencesDataSource(
             .coerceIn(ProtocolConstants.MIN_TTL, ProtocolConstants.MAX_TTL)
 
         val preferEmergency = prefs.getBoolean(KEY_PREFER_EMERGENCY, false)
+        val relayEnabled = prefs.getBoolean(KEY_RELAY_ENABLED, true)
 
         return LocalNodeConfig(
             nodeId = nodeId,
             nodeAlias = alias,
             defaultTtl = defaultTtl,
-            preferEmergencyPriority = preferEmergency
+            preferEmergencyPriority = preferEmergency,
+            relayEnabled = relayEnabled
         )
     }
 
@@ -57,12 +59,17 @@ class LocalPreferencesDataSource(
         prefs.edit().putBoolean(KEY_PREFER_EMERGENCY, enabled).apply()
     }
 
+    fun saveRelayEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_RELAY_ENABLED, enabled).apply()
+    }
+
     private companion object {
         const val PREFS_NAME = "antcom_node_prefs"
         const val KEY_NODE_ID = "node_id"
         const val KEY_NODE_ALIAS = "node_alias"
         const val KEY_DEFAULT_TTL = "default_ttl"
         const val KEY_PREFER_EMERGENCY = "prefer_emergency_priority"
+        const val KEY_RELAY_ENABLED = "relay_enabled"
     }
 }
 

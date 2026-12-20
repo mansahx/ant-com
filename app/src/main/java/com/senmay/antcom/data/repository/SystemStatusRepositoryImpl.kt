@@ -73,13 +73,13 @@ class SystemStatusRepositoryImpl(
                 code = "Stage D",
                 title = "Room Local Storage",
                 description = "Persistent peer registry, message history, and offline pending outbox.",
-                status = StageStatus.PLANNED
+                status = StageStatus.COMPLETED
             ),
             StageMilestone(
                 code = "Stage E",
                 title = "Relay Foundation",
-                description = "Duplicate filtering, TTL decrement, and store-and-forward neighbor relay.",
-                status = StageStatus.PLANNED
+                description = "Duplicate filtering, TTL decrement, and store-and-forward (pending 3-device RF test).",
+                status = StageStatus.ARCHITECTURE_READY
             )
         )
     }

@@ -50,6 +50,8 @@ interface BlePacketTransport {
 
     fun setClientLinkReadyListener(listener: (hardwareAddress: String) -> Unit)
 
+    fun setLinkClosedListener(listener: (hardwareAddress: String) -> Unit)
+
     fun sendPacketBytes(
         hardwareAddress: String,
         packetBytes: ByteArray,

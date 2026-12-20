@@ -74,6 +74,8 @@ class AntComProtocolEngineTest {
             linkReadyListener = listener
         }
 
+        override fun setLinkClosedListener(listener: (hardwareAddress: String) -> Unit) = Unit
+
         fun simulateClientLinkReady(remoteAddress: String) {
             linkReadyListener?.invoke(remoteAddress)
         }

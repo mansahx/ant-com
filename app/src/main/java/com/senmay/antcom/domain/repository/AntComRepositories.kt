@@ -20,6 +20,7 @@ interface SystemStatusRepository {
 
 interface DeviceRepository {
     val discoveredPeers: StateFlow<List<PeerDevice>>
+    val knownPeers: StateFlow<List<PeerDevice>>
 
     fun upsertScanSighting(sighting: BleScanSighting)
     fun updateConnectionState(
@@ -37,6 +38,7 @@ interface DeviceRepository {
 
     fun pruneStalePeers(nowEpochMs: Long, staleThresholdMs: Long)
     fun markAllDisconnected()
+    fun clearKnownPeers()
 }
 
 interface BleRadioRepository {
@@ -62,6 +64,8 @@ interface MessageRepository {
     )
     fun markAcknowledged(messageId: String, acknowledgedAtEpochMs: Long)
     fun findById(messageId: String): AntMessage?
+    fun queuedOutboundFor(destinationNodeId: String): List<AntMessage>
+    fun clearAllMessages()
 }
 
 interface NetworkRepository {
@@ -73,4 +77,5 @@ interface SettingsRepository {
     fun updateNodeAlias(newAlias: String): AppResult<String>
     fun updateDefaultTtl(newTtl: Int): AppResult<Int>
     fun updatePreferEmergencyPriority(enabled: Boolean)
+    fun updateRelayEnabled(enabled: Boolean) = Unit
 }

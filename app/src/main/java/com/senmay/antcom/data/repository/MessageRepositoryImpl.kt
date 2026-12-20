@@ -1,25 +1,54 @@
 package com.senmay.antcom.data.repository
 
 import com.senmay.antcom.core.protocol.DeliveryStatus
+import com.senmay.antcom.data.local.MessageLocalDataSource
 import com.senmay.antcom.domain.model.AntMessage
+import com.senmay.antcom.domain.model.MessageDirection
 import com.senmay.antcom.domain.repository.MessageRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * In-memory reactive store for real ANT-COM messages and explicit ACK delivery states.
- * Never fabricates messages or delivery confirmations; Room persistence is scheduled for Stage D.
+ * Room-backed reactive message repository storing real ANT-COM message history,
+ * pending offline outbox queues, and explicit ACK delivery audit timestamps.
+ *
+ * Recovers interrupted outbound transmissions (`TRANSMITTING` / `SENT_UNACKED`)
+ * back to `QUEUED` on app startup so messages survive process death honestly.
  */
-class MessageRepositoryImpl : MessageRepository {
+class MessageRepositoryImpl(
+    private val localDataSource: MessageLocalDataSource? = null,
+    private val ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+) : MessageRepository {
+
     private val messagesById = ConcurrentHashMap<String, AntMessage>()
     private val _messages = MutableStateFlow<List<AntMessage>>(emptyList())
     override val messages: StateFlow<List<AntMessage>> = _messages.asStateFlow()
 
+    init {
+        if (localDataSource != null) {
+            ioScope.launch {
+                localDataSource.requeueInterruptedTransmissions()
+                localDataSource.observeMessages().collect { persisted ->
+                    messagesById.clear()
+                    persisted.forEach { messagesById[it.messageId] = it }
+                    _messages.value = persisted
+                }
+            }
+        }
+    }
+
     override fun upsertMessage(message: AntMessage) {
         messagesById[message.messageId] = message
         publishSorted()
+        localDataSource?.let { ds ->
+            ioScope.launch { ds.upsertMessage(message) }
+        }
     }
 
     override fun updateStatus(
@@ -29,11 +58,10 @@ class MessageRepositoryImpl : MessageRepository {
         failureReason: String?
     ) {
         val existing = messagesById[messageId] ?: return
-        // Once explicitly ACKed, never regress to an earlier unacked or failed state.
         if (existing.deliveryStatus == DeliveryStatus.ACKNOWLEDGED && status != DeliveryStatus.ACKNOWLEDGED) {
             return
         }
-        messagesById[messageId] = existing.copy(
+        val updated = existing.copy(
             deliveryStatus = status,
             retryCount = retryCount ?: existing.retryCount,
             failureReason = when (status) {
@@ -44,20 +72,49 @@ class MessageRepositoryImpl : MessageRepository {
                 DeliveryStatus.ACKNOWLEDGED -> null
             }
         )
+        messagesById[messageId] = updated
         publishSorted()
+        localDataSource?.let { ds ->
+            ioScope.launch { ds.upsertMessage(updated) }
+        }
     }
 
     override fun markAcknowledged(messageId: String, acknowledgedAtEpochMs: Long) {
         val existing = messagesById[messageId] ?: return
-        messagesById[messageId] = existing.copy(
+        val updated = existing.copy(
             deliveryStatus = DeliveryStatus.ACKNOWLEDGED,
             acknowledgedAtEpochMs = existing.acknowledgedAtEpochMs ?: acknowledgedAtEpochMs,
             failureReason = null
         )
+        messagesById[messageId] = updated
         publishSorted()
+        localDataSource?.let { ds ->
+            ioScope.launch { ds.upsertMessage(updated) }
+        }
     }
 
     override fun findById(messageId: String): AntMessage? = messagesById[messageId]
+
+    override fun queuedOutboundFor(destinationNodeId: String): List<AntMessage> {
+        return messagesById.values
+            .filter {
+                it.direction == MessageDirection.OUTBOUND &&
+                    it.deliveryStatus == DeliveryStatus.QUEUED &&
+                    it.destinationId == destinationNodeId
+            }
+            .sortedWith(
+                compareByDescending<AntMessage> { it.priority.level }
+                    .thenBy { it.createdAtEpochMs }
+            )
+    }
+
+    override fun clearAllMessages() {
+        messagesById.clear()
+        _messages.value = emptyList()
+        localDataSource?.let { ds ->
+            ioScope.launch { ds.clearAll() }
+        }
+    }
 
     private fun publishSorted() {
         _messages.value = messagesById.values.sortedByDescending { it.createdAtEpochMs }

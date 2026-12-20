@@ -273,6 +273,54 @@ fun DevicesScreen(
                 )
             }
         }
+
+        if (state.offlineKnownPeers.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "Known Peer Registry (Room)",
+                    trailing = {
+                        StatusBadge(
+                            label = "${state.offlineKnownPeers.size} Saved",
+                            tone = StatusTone.NEUTRAL
+                        )
+                    }
+                )
+            }
+
+            items(state.offlineKnownPeers, key = { "saved-${it.nodeId}" }) { savedPeer ->
+                AntComCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(text = savedPeer.alias, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = savedPeer.nodeId,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CyanAccent
+                            )
+                        }
+                        StatusBadge(label = "Offline (Saved)", tone = StatusTone.NEUTRAL)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    KeyValueRow(
+                        label = "Last RSSI",
+                        value = "${savedPeer.rssiDbm} dBm",
+                        monospaceValue = true
+                    )
+                    KeyValueRow(
+                        label = "GATT Identity",
+                        value = if (savedPeer.isIdentityVerifiedViaGatt) "Previously Verified" else "Advertisement Only",
+                        valueColor = SecondarySlate
+                    )
+                }
+            }
+        }
     }
 }
 

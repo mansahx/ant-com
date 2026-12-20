@@ -3,28 +3,48 @@ package com.senmay.antcom.data.repository
 import com.senmay.antcom.core.bluetooth.BleScanSighting
 import com.senmay.antcom.core.bluetooth.GattNodeMetadata
 import com.senmay.antcom.core.common.NodeIdGenerator
+import com.senmay.antcom.data.local.PeerLocalDataSource
 import com.senmay.antcom.domain.model.PeerConnectionState
 import com.senmay.antcom.domain.model.PeerDevice
 import com.senmay.antcom.domain.repository.DeviceRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * In-memory real-time store of BLE ANT-COM peers observed over Android BLE scanning and GATT.
- * Keyed by BLE hardware address during active discovery; never fabricates peers.
- * Room persistence for historical peers is scheduled for Stage D.
+ * Combines live BLE peer sightings (`discoveredPeers`) with Room-persisted historical
+ * ANT-COM nodes (`knownPeers`). Persisted peers never fabricate live connection states.
  */
-class DeviceRepositoryImpl : DeviceRepository {
+class DeviceRepositoryImpl(
+    private val localDataSource: PeerLocalDataSource? = null,
+    private val ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+) : DeviceRepository {
 
     private val peersByAddress = ConcurrentHashMap<String, PeerDevice>()
     private val _discoveredPeers = MutableStateFlow<List<PeerDevice>>(emptyList())
     override val discoveredPeers: StateFlow<List<PeerDevice>> = _discoveredPeers.asStateFlow()
 
+    private val _knownPeers = MutableStateFlow<List<PeerDevice>>(emptyList())
+    override val knownPeers: StateFlow<List<PeerDevice>> = _knownPeers.asStateFlow()
+
+    init {
+        if (localDataSource != null) {
+            ioScope.launch {
+                localDataSource.observePeers().collect { persisted ->
+                    _knownPeers.value = persisted
+                }
+            }
+        }
+    }
+
     override fun upsertScanSighting(sighting: BleScanSighting) {
         val address = sighting.hardwareAddress
-        peersByAddress.compute(address) { _, existing ->
+        val updatedPeer = peersByAddress.compute(address) { _, existing ->
             val resolvedNodeId = when {
                 existing?.isIdentityVerifiedViaGatt == true -> existing.nodeId
                 sighting.decodedNodeId != null -> sighting.decodedNodeId
@@ -53,6 +73,9 @@ class DeviceRepositoryImpl : DeviceRepository {
             )
         }
         publishSorted()
+        if (updatedPeer != null && NodeIdGenerator.isValid(updatedPeer.nodeId)) {
+            persistPeer(updatedPeer)
+        }
     }
 
     override fun updateConnectionState(
@@ -86,7 +109,7 @@ class DeviceRepositoryImpl : DeviceRepository {
         updatedAtEpochMs: Long
     ) {
         val existing = peersByAddress[hardwareAddress]
-        peersByAddress[hardwareAddress] = if (existing != null) {
+        val updated = if (existing != null) {
             existing.copy(
                 nodeId = metadata.nodeId,
                 alias = metadata.alias,
@@ -105,7 +128,9 @@ class DeviceRepositoryImpl : DeviceRepository {
                 isIdentityVerifiedViaGatt = true
             )
         }
+        peersByAddress[hardwareAddress] = updated
         publishSorted()
+        persistPeer(updated)
     }
 
     override fun pruneStalePeers(nowEpochMs: Long, staleThresholdMs: Long) {
@@ -142,6 +167,18 @@ class DeviceRepositoryImpl : DeviceRepository {
         }
         if (changed) {
             publishSorted()
+        }
+    }
+
+    override fun clearKnownPeers() {
+        localDataSource?.let { ds ->
+            ioScope.launch { ds.clearAll() }
+        }
+    }
+
+    private fun persistPeer(peer: PeerDevice) {
+        localDataSource?.let { ds ->
+            ioScope.launch { ds.upsertPeer(peer) }
         }
     }
 

@@ -49,6 +49,7 @@ data class AntMessage(
 enum class RelayEngineState(val label: String) {
     STANDBY_STAGE_E("Standby — Stage E"),
     DISABLED("Disabled"),
+    EXPERIMENTAL_ACTIVE("Experimental Active"),
     ACTIVE("Active")
 }
 
@@ -63,7 +64,11 @@ data class NetworkTelemetry(
     val multiHopAvailable: Boolean,
     val duplicateCacheSize: Int,
     val defaultTtl: Int,
-    val bleServiceUuid: String
+    val bleServiceUuid: String,
+    val relayQueueCount: Int = 0,
+    val relayedHopsCount: Int = 0,
+    val droppedDuplicateCount: Int = 0,
+    val droppedExpiredTtlCount: Int = 0
 )
 
 data class AppSettings(
@@ -71,6 +76,7 @@ data class AppSettings(
     val nodeAlias: String,
     val defaultTtl: Int,
     val preferEmergencyPriority: Boolean,
+    val relayEnabled: Boolean = true,
     val applicationId: String,
     val versionName: String,
     val developerName: String,

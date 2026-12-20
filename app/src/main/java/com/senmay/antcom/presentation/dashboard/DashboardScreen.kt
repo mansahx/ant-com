@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.senmay.antcom.core.bluetooth.BleRadioState
+import com.senmay.antcom.domain.model.RelayEngineState
 import com.senmay.antcom.domain.model.StageStatus
 import com.senmay.antcom.presentation.components.AntComCard
 import com.senmay.antcom.presentation.components.KeyValueRow
@@ -120,7 +121,7 @@ fun DashboardScreen(
                 )
                 KeyValueRow(
                     label = "Build Version",
-                    value = "v${snapshot.nodeIdentity.appVersion} (Stage C)",
+                    value = "v${snapshot.nodeIdentity.appVersion} (Stage E)",
                     monospaceValue = true
                 )
             }
@@ -170,9 +171,17 @@ fun DashboardScreen(
                     )
                     MetricTile(
                         label = "Relay Engine",
-                        value = "OFF",
-                        subtitle = telemetry.relayEngineState.label,
-                        accentColor = StandbyAmber,
+                        value = when (telemetry.relayEngineState) {
+                            RelayEngineState.EXPERIMENTAL_ACTIVE,
+                            RelayEngineState.ACTIVE -> "EXP"
+                            else -> "OFF"
+                        },
+                        subtitle = "${telemetry.relayQueueCount} S&F • ${telemetry.relayedHopsCount} hops",
+                        accentColor = when (telemetry.relayEngineState) {
+                            RelayEngineState.EXPERIMENTAL_ACTIVE,
+                            RelayEngineState.ACTIVE -> CyanAccent
+                            else -> StandbyAmber
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }

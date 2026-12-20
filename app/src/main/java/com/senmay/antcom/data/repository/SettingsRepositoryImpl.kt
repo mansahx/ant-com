@@ -46,6 +46,11 @@ class SettingsRepositoryImpl(
         _settings.value = buildSettings()
     }
 
+    override fun updateRelayEnabled(enabled: Boolean) {
+        localPreferences.saveRelayEnabled(enabled)
+        _settings.value = buildSettings()
+    }
+
     private fun buildSettings(): AppSettings {
         val config = localPreferences.loadOrInitializeConfig()
         return AppSettings(
@@ -53,6 +58,7 @@ class SettingsRepositoryImpl(
             nodeAlias = config.nodeAlias,
             defaultTtl = config.defaultTtl,
             preferEmergencyPriority = config.preferEmergencyPriority,
+            relayEnabled = config.relayEnabled,
             applicationId = BuildConfig.APPLICATION_ID,
             versionName = BuildConfig.VERSION_NAME,
             developerName = DEVELOPER_NAME,

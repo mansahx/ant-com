@@ -8,6 +8,7 @@ import com.senmay.antcom.domain.model.BluetoothHardwareState
 import com.senmay.antcom.domain.model.PeerDevice
 import com.senmay.antcom.domain.repository.BleRadioRepository
 import com.senmay.antcom.domain.usecase.ObserveBleTransportStatusUseCase
+import com.senmay.antcom.domain.usecase.ObserveKnownPeersUseCase
 import com.senmay.antcom.domain.usecase.ObservePeersUseCase
 import com.senmay.antcom.domain.usecase.ObserveSystemStatusUseCase
 import com.senmay.antcom.domain.usecase.RefreshSystemStatusUseCase
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.stateIn
 data class DevicesUiState(
     val hardwareState: BluetoothHardwareState,
     val peers: List<PeerDevice>,
+    val offlineKnownPeers: List<PeerDevice>,
     val transportStatus: BleTransportStatus,
     val serviceUuid: String
 )
@@ -26,6 +28,7 @@ data class DevicesUiState(
 class DevicesViewModel(
     observeSystemStatus: ObserveSystemStatusUseCase,
     observePeers: ObservePeersUseCase,
+    observeKnownPeers: ObserveKnownPeersUseCase,
     observeBleTransportStatus: ObserveBleTransportStatusUseCase,
     private val bleRadioRepository: BleRadioRepository,
     private val refreshSystemStatus: RefreshSystemStatusUseCase
@@ -34,11 +37,15 @@ class DevicesViewModel(
     val uiState: StateFlow<DevicesUiState> = combine(
         observeSystemStatus(),
         observePeers(),
+        observeKnownPeers(),
         observeBleTransportStatus()
-    ) { snapshot, peers, transport ->
+    ) { snapshot, peers, knownPeers, transport ->
+        val activeNodeIds = peers.map { it.nodeId }.toSet()
+        val offlineKnown = knownPeers.filterNot { it.nodeId in activeNodeIds }
         DevicesUiState(
             hardwareState = snapshot.hardwareState,
             peers = peers,
+            offlineKnownPeers = offlineKnown,
             transportStatus = transport,
             serviceUuid = AntComBleConstants.SERVICE_UUID.toString()
         )
@@ -48,6 +55,7 @@ class DevicesViewModel(
         initialValue = DevicesUiState(
             hardwareState = observeSystemStatus().value.hardwareState,
             peers = observePeers().value,
+            offlineKnownPeers = observeKnownPeers().value,
             transportStatus = observeBleTransportStatus().value,
             serviceUuid = AntComBleConstants.SERVICE_UUID.toString()
         )

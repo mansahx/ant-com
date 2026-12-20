@@ -16,8 +16,14 @@ import com.senmay.antcom.core.bluetooth.BleTransportController
 import com.senmay.antcom.core.bluetooth.BluetoothAdapterStateReceiver
 import com.senmay.antcom.core.common.SystemTimeProvider
 import com.senmay.antcom.core.common.TimeProvider
+import com.senmay.antcom.core.database.AntComDatabase
 import com.senmay.antcom.core.protocol.AntComProtocolEngine
+import com.senmay.antcom.core.relay.RelayEngine
 import com.senmay.antcom.data.local.LocalPreferencesDataSource
+import com.senmay.antcom.data.local.RoomMessageLocalDataSource
+import com.senmay.antcom.data.local.RoomPeerLocalDataSource
+import com.senmay.antcom.data.local.RoomRelayLocalDataSource
+import com.senmay.antcom.data.local.RoomSeenPacketLocalDataSource
 import com.senmay.antcom.data.repository.BleRadioRepositoryImpl
 import com.senmay.antcom.data.repository.DeviceRepositoryImpl
 import com.senmay.antcom.data.repository.MessageRepositoryImpl
@@ -30,7 +36,9 @@ import com.senmay.antcom.domain.repository.MessageRepository
 import com.senmay.antcom.domain.repository.NetworkRepository
 import com.senmay.antcom.domain.repository.SettingsRepository
 import com.senmay.antcom.domain.repository.SystemStatusRepository
+import com.senmay.antcom.domain.usecase.ClearLocalStorageUseCase
 import com.senmay.antcom.domain.usecase.ObserveBleTransportStatusUseCase
+import com.senmay.antcom.domain.usecase.ObserveKnownPeersUseCase
 import com.senmay.antcom.domain.usecase.ObserveMessagesUseCase
 import com.senmay.antcom.domain.usecase.ObserveNetworkTelemetryUseCase
 import com.senmay.antcom.domain.usecase.ObservePeersUseCase
@@ -50,15 +58,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /**
- * Manual dependency injection container for ANT-COM (Stages A & B).
- * Wires real BLE scanning, advertising, GATT Server/Client, and live adapter observation.
+ * Manual dependency injection container for ANT-COM (Stages A–D).
+ * Wires Room Database persistence, real BLE transport, and explicit ACK protocol engine.
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val timeProvider: TimeProvider = SystemTimeProvider()
     private val localPreferences = LocalPreferencesDataSource(appContext)
+    val database: AntComDatabase = AntComDatabase.getInstance(appContext)
+
+    private val peerLocalDataSource = RoomPeerLocalDataSource(database.peerDao())
+    private val messageLocalDataSource = RoomMessageLocalDataSource(database.messageDao())
+    private val seenPacketLocalDataSource = RoomSeenPacketLocalDataSource(database.seenPacketDao())
+    private val relayLocalDataSource = RoomRelayLocalDataSource(database.relayPacketDao())
+
     val blePermissionManager = BlePermissionManager(appContext)
     private val bleCapabilityInspector = BleCapabilityInspector(appContext, blePermissionManager)
 
@@ -69,8 +84,14 @@ class AppContainer(context: Context) {
         timeProvider = timeProvider
     )
 
-    val deviceRepository: DeviceRepository = DeviceRepositoryImpl()
-    val messageRepository: MessageRepository = MessageRepositoryImpl()
+    val deviceRepository: DeviceRepository = DeviceRepositoryImpl(
+        localDataSource = peerLocalDataSource,
+        ioScope = applicationScope
+    )
+    val messageRepository: MessageRepository = MessageRepositoryImpl(
+        localDataSource = messageLocalDataSource,
+        ioScope = applicationScope
+    )
     val settingsRepository: SettingsRepository = SettingsRepositoryImpl(localPreferences)
 
     private val bleAdvertiserManager = BleAdvertiserManager(appContext, blePermissionManager)
@@ -103,20 +124,30 @@ class AppContainer(context: Context) {
 
     val bleRadioRepository: BleRadioRepository = BleRadioRepositoryImpl(bleTransportController)
 
+    val relayEngine: RelayEngine = RelayEngine(
+        timeProvider = timeProvider,
+        scope = applicationScope,
+        seenPacketLocalDataSource = seenPacketLocalDataSource,
+        relayLocalDataSource = relayLocalDataSource
+    )
+
     val protocolEngine: AntComProtocolEngine = AntComProtocolEngine(
         transport = bleTransportController,
         deviceRepository = deviceRepository,
         messageRepository = messageRepository,
         settingsRepository = settingsRepository,
         timeProvider = timeProvider,
-        scope = applicationScope
+        scope = applicationScope,
+        relayEngine = relayEngine
     )
 
     val networkRepository: NetworkRepository = NetworkRepositoryImpl(
         settingsRepository = settingsRepository,
         deviceRepository = deviceRepository,
         messageRepository = messageRepository,
-        scope = applicationScope
+        scope = applicationScope,
+        seenPacketCountFlow = seenPacketLocalDataSource.observeCount(),
+        relayMetricsFlow = relayEngine.metrics
     )
 
     val bluetoothAdapterStateReceiver = BluetoothAdapterStateReceiver { isEnabled ->
@@ -127,6 +158,7 @@ class AppContainer(context: Context) {
     val observeSystemStatusUseCase = ObserveSystemStatusUseCase(systemStatusRepository)
     val refreshSystemStatusUseCase = RefreshSystemStatusUseCase(systemStatusRepository)
     val observePeersUseCase = ObservePeersUseCase(deviceRepository)
+    val observeKnownPeersUseCase = ObserveKnownPeersUseCase(deviceRepository)
     val observeBleTransportStatusUseCase = ObserveBleTransportStatusUseCase(bleRadioRepository)
     val observeMessagesUseCase = ObserveMessagesUseCase(messageRepository)
     val observeNetworkTelemetryUseCase = ObserveNetworkTelemetryUseCase(networkRepository)
@@ -134,6 +166,11 @@ class AppContainer(context: Context) {
     val updateNodeAliasUseCase = UpdateNodeAliasUseCase(settingsRepository, systemStatusRepository)
     val sendDirectMessageUseCase = SendDirectMessageUseCase(protocolEngine)
     val retryFailedMessageUseCase = RetryFailedMessageUseCase(protocolEngine)
+    val clearLocalStorageUseCase = ClearLocalStorageUseCase(
+        messageRepository = messageRepository,
+        deviceRepository = deviceRepository,
+        clearRelayQueueAction = { relayEngine.clearRelayQueue() }
+    )
 
     val viewModelFactory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -152,6 +189,7 @@ class AppContainer(context: Context) {
                     DevicesViewModel(
                         observeSystemStatus = observeSystemStatusUseCase,
                         observePeers = observePeersUseCase,
+                        observeKnownPeers = observeKnownPeersUseCase,
                         observeBleTransportStatus = observeBleTransportStatusUseCase,
                         bleRadioRepository = bleRadioRepository,
                         refreshSystemStatus = refreshSystemStatusUseCase
@@ -163,6 +201,7 @@ class AppContainer(context: Context) {
                         observeSystemStatus = observeSystemStatusUseCase,
                         observeMessages = observeMessagesUseCase,
                         observePeers = observePeersUseCase,
+                        observeKnownPeers = observeKnownPeersUseCase,
                         observeSettings = observeSettingsUseCase,
                         sendDirectMessage = sendDirectMessageUseCase,
                         retryFailedMessage = retryFailedMessageUseCase
@@ -174,7 +213,9 @@ class AppContainer(context: Context) {
                         observeSystemStatus = observeSystemStatusUseCase,
                         observeNetworkTelemetry = observeNetworkTelemetryUseCase,
                         observePeers = observePeersUseCase,
-                        observeBleTransportStatus = observeBleTransportStatusUseCase
+                        observeBleTransportStatus = observeBleTransportStatusUseCase,
+                        settingsRepository = settingsRepository,
+                        clearLocalStorage = clearLocalStorageUseCase
                     ) as T
                 }
 
@@ -182,8 +223,11 @@ class AppContainer(context: Context) {
                     SettingsViewModel(
                         observeSystemStatus = observeSystemStatusUseCase,
                         observeSettings = observeSettingsUseCase,
+                        observeKnownPeers = observeKnownPeersUseCase,
+                        observeMessages = observeMessagesUseCase,
                         updateNodeAlias = updateNodeAliasUseCase,
                         settingsRepository = settingsRepository,
+                        clearLocalStorage = clearLocalStorageUseCase,
                         refreshSystemStatus = refreshSystemStatusUseCase
                     ) as T
                 }

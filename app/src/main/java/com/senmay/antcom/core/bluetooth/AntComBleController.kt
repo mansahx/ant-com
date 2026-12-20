@@ -46,6 +46,9 @@ class AntComBleController(
     @Volatile
     private var clientLinkReadyListener: ((String) -> Unit)? = null
 
+    @Volatile
+    private var linkClosedListener: ((String) -> Unit)? = null
+
     override fun setInboundPacketListener(
         listener: (deviceAddress: String, packetBytes: ByteArray, viaServer: Boolean) -> Unit
     ) {
@@ -54,6 +57,10 @@ class AntComBleController(
 
     override fun setClientLinkReadyListener(listener: (hardwareAddress: String) -> Unit) {
         clientLinkReadyListener = listener
+    }
+
+    override fun setLinkClosedListener(listener: (hardwareAddress: String) -> Unit) {
+        linkClosedListener = listener
     }
 
     override fun sendPacketBytes(
@@ -199,6 +206,7 @@ class AntComBleController(
                     hardwareAddress = deviceAddress,
                     state = PeerConnectionState.DISCONNECTED
                 )
+                linkClosedListener?.invoke(deviceAddress)
             }
         }
 
@@ -221,6 +229,9 @@ class AntComBleController(
         ) {
             if (state == PeerConnectionState.DISCONNECTED || state == PeerConnectionState.ERROR) {
                 frameReassembler.clearForDevice(hardwareAddress)
+                if (!gattServer.hasSubscribedClient(hardwareAddress)) {
+                    linkClosedListener?.invoke(hardwareAddress)
+                }
             }
             deviceRepository.updateConnectionState(
                 hardwareAddress = hardwareAddress,

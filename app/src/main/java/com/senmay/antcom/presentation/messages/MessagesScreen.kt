@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ScheduleSend
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Refresh
@@ -71,7 +72,8 @@ fun MessagesScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val payloadBytesCount = state.draftText.trim().toByteArray(Charsets.UTF_8).size
-    val hasActiveRecipient = state.selectedRecipientNodeId != null
+    val hasRecipient = state.selectedRecipientNodeId != null
+    val isOnlineTarget = state.isSelectedRecipientOnline
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -79,17 +81,21 @@ fun MessagesScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            AntComCard(highlighted = hasActiveRecipient) {
+            AntComCard(highlighted = isOnlineTarget) {
                 SectionHeader(
-                    title = "Packet Composer (Stage C)",
+                    title = "Packet Composer",
                     trailing = {
                         StatusBadge(
-                            label = if (hasActiveRecipient) {
-                                "${state.connectedPeers.size} Linked"
-                            } else {
-                                "No Link"
+                            label = when {
+                                state.connectedPeerCount > 0 -> "${state.connectedPeerCount} Linked"
+                                state.recipientOptions.isNotEmpty() -> "Outbox Ready"
+                                else -> "No Peers"
                             },
-                            tone = if (hasActiveRecipient) StatusTone.OPERATIONAL else StatusTone.WARNING
+                            tone = when {
+                                state.connectedPeerCount > 0 -> StatusTone.OPERATIONAL
+                                state.recipientOptions.isNotEmpty() -> StatusTone.INFO
+                                else -> StatusTone.WARNING
+                            }
                         )
                     }
                 )
@@ -101,8 +107,8 @@ fun MessagesScreen(
                     monospaceValue = true
                 )
                 KeyValueRow(
-                    label = "Packet TTL / Integrity",
-                    value = "TTL ${state.defaultTtl} • CRC-32 + ACK",
+                    label = "Storage & Integrity",
+                    value = "Room DB • TTL ${state.defaultTtl} • CRC-32 + ACK",
                     monospaceValue = true
                 )
 
@@ -114,28 +120,33 @@ fun MessagesScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
-                if (state.connectedPeers.isEmpty()) {
+                if (state.recipientOptions.isEmpty()) {
                     StageNoticeCard(
-                        title = "No Active BLE GATT Peer",
-                        message = "Establish a GATT connection on the Devices tab to transmit verified ANT-COM packets."
+                        title = "No Known ANT-COM Peers Yet",
+                        message = "Discover and connect to a nearby peer on the Devices tab. Discovered peers are saved in Room so you can queue offline outbox messages later."
                     )
                 } else {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(state.connectedPeers, key = { it.nodeId }) { peer ->
+                        items(state.recipientOptions, key = { it.nodeId }) { peer ->
                             val selected = peer.nodeId == state.selectedRecipientNodeId
+                            val suffix = if (peer.isOnline) "Online" else "Outbox"
                             FilterChip(
                                 selected = selected,
                                 onClick = { viewModel.onRecipientSelected(peer.nodeId) },
-                                label = { Text("${peer.alias} (${peer.nodeId.takeLast(4)})") },
+                                label = { Text("${peer.alias} • $suffix") },
                                 colors = FilterChipDefaults.filterChipColors(
                                     containerColor = ElevatedNavy,
                                     labelColor = SecondarySlate,
                                     selectedContainerColor = BlueSurfaceTint,
-                                    selectedLabelColor = CyanAccent
+                                    selectedLabelColor = if (peer.isOnline) OperationalGreen else CyanAccent
                                 ),
                                 border = BorderStroke(
                                     1.dp,
-                                    if (selected) ElectricBlue else SubtleBorder
+                                    when {
+                                        selected && peer.isOnline -> OperationalGreen
+                                        selected -> ElectricBlue
+                                        else -> SubtleBorder
+                                    }
                                 )
                             )
                         }
@@ -190,10 +201,10 @@ fun MessagesScreen(
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = {
                         Text(
-                            text = if (hasActiveRecipient) {
-                                "Enter message payload to transmit over BLE…"
-                            } else {
-                                "Connect a peer on Devices tab to send…"
+                            text = when {
+                                isOnlineTarget -> "Enter message payload to transmit over BLE…"
+                                hasRecipient -> "Enter payload to queue in Room offline outbox…"
+                                else -> "Discover a peer on Devices tab first…"
                             },
                             color = SecondarySlate
                         )
@@ -225,7 +236,7 @@ fun MessagesScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(
                     onClick = viewModel::onSendPacket,
-                    enabled = hasActiveRecipient &&
+                    enabled = hasRecipient &&
                         state.draftText.isNotBlank() &&
                         payloadBytesCount <= ProtocolConstants.MAX_PAYLOAD_BYTES,
                     modifier = Modifier.fillMaxWidth(),
@@ -240,16 +251,20 @@ fun MessagesScreen(
                     )
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                        imageVector = if (isOnlineTarget) {
+                            Icons.AutoMirrored.Rounded.Send
+                        } else {
+                            Icons.AutoMirrored.Rounded.ScheduleSend
+                        },
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        if (state.selectedPriority == MessagePriority.EMERGENCY) {
-                            "Transmit Emergency Packet"
-                        } else {
-                            "Transmit Packet (ACK Verified)"
+                        when {
+                            !isOnlineTarget && hasRecipient -> "Queue in Offline Outbox (Room)"
+                            state.selectedPriority == MessagePriority.EMERGENCY -> "Transmit Emergency Packet"
+                            else -> "Transmit Packet (ACK Verified)"
                         }
                     )
                 }
@@ -284,10 +299,15 @@ fun MessagesScreen(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(MessageFilter.entries) { filter ->
                     val selected = filter == state.selectedFilter
+                    val label = if (filter == MessageFilter.PENDING && state.pendingOutboxCount > 0) {
+                        "${filter.label} (${state.pendingOutboxCount})"
+                    } else {
+                        filter.label
+                    }
                     FilterChip(
                         selected = selected,
                         onClick = { viewModel.onFilterSelected(filter) },
-                        label = { Text(filter.label) },
+                        label = { Text(label) },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = ElevatedNavy,
                             labelColor = SecondarySlate,
@@ -305,10 +325,10 @@ fun MessagesScreen(
 
         item {
             SectionHeader(
-                title = "Verified Packet Ledger",
+                title = "Persisted Packet Ledger (Room)",
                 trailing = {
                     StatusBadge(
-                        label = "${state.messages.size} Packet(s)",
+                        label = "${state.messages.size} Stored",
                         tone = StatusTone.INFO
                     )
                 }
@@ -320,8 +340,8 @@ fun MessagesScreen(
                 EmptyStatePanel(
                     icon = Icons.Rounded.Forum,
                     title = "No Recorded Packet Exchanges",
-                    description = "Connect two ANT-COM devices over BLE and transmit a packet. Messages are marked Acknowledged only after a valid CRC-32 receiver ACK arrives.",
-                    stageTag = "Explicit ACK Verification"
+                    description = "All sent, received, and queued offline packets are stored locally in Room. Messages only reach ACK Verified after a valid receiver ACK arrives.",
+                    stageTag = "Room DB + Explicit ACK"
                 )
             }
         } else {
@@ -341,12 +361,17 @@ private fun MessageLedgerCard(
     onRetry: () -> Unit
 ) {
     val isInbound = message.direction == MessageDirection.INBOUND
+    val isRelay = message.direction == MessageDirection.RELAY
     val badgeLabel = when {
+        isRelay && message.deliveryStatus == DeliveryStatus.SENT_UNACKED -> "Relayed Hop"
+        isRelay -> "Buffered (S&F)"
         isInbound -> "Received • ACK Sent"
         message.deliveryStatus == DeliveryStatus.ACKNOWLEDGED -> "ACK Verified"
         else -> message.deliveryStatus.label
     }
     val badgeTone = when {
+        isRelay && message.deliveryStatus == DeliveryStatus.SENT_UNACKED -> StatusTone.INFO
+        isRelay -> StatusTone.WARNING
         isInbound -> StatusTone.OPERATIONAL
         message.deliveryStatus == DeliveryStatus.ACKNOWLEDGED -> StatusTone.OPERATIONAL
         message.deliveryStatus == DeliveryStatus.FAILED -> StatusTone.ERROR
@@ -360,8 +385,16 @@ private fun MessageLedgerCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             StatusBadge(
-                label = if (isInbound) "INBOUND" else "OUTBOUND",
-                tone = if (isInbound) StatusTone.INFO else StatusTone.NEUTRAL
+                label = when (message.direction) {
+                    MessageDirection.INBOUND -> "INBOUND"
+                    MessageDirection.OUTBOUND -> "OUTBOUND"
+                    MessageDirection.RELAY -> "RELAY"
+                },
+                tone = when (message.direction) {
+                    MessageDirection.INBOUND -> StatusTone.INFO
+                    MessageDirection.RELAY -> StatusTone.WARNING
+                    MessageDirection.OUTBOUND -> StatusTone.NEUTRAL
+                }
             )
             StatusBadge(label = badgeLabel, tone = badgeTone)
         }
@@ -403,6 +436,12 @@ private fun MessageLedgerCard(
                 valueColor = OperationalGreen,
                 monospaceValue = true
             )
+        } else if (!isInbound && message.deliveryStatus == DeliveryStatus.QUEUED) {
+            KeyValueRow(
+                label = "Outbox Policy",
+                value = "Auto-flushes on peer link",
+                valueColor = StandbyAmber
+            )
         } else if (!isInbound && message.retryCount > 0) {
             KeyValueRow(
                 label = "Retries",
@@ -421,7 +460,11 @@ private fun MessageLedgerCard(
             )
         }
 
-        if (!isInbound && message.deliveryStatus == DeliveryStatus.FAILED) {
+        if (!isInbound && !isRelay && (
+            message.deliveryStatus == DeliveryStatus.FAILED ||
+                message.deliveryStatus == DeliveryStatus.QUEUED
+            )
+        ) {
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
                 onClick = onRetry,
@@ -436,7 +479,7 @@ private fun MessageLedgerCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Retry Packet")
+                Text(if (message.deliveryStatus == DeliveryStatus.QUEUED) "Send Now" else "Retry Packet")
             }
         }
     }

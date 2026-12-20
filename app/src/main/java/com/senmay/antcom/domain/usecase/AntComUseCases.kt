@@ -36,6 +36,12 @@ class ObservePeersUseCase(
     operator fun invoke(): StateFlow<List<PeerDevice>> = repository.discoveredPeers
 }
 
+class ObserveKnownPeersUseCase(
+    private val repository: DeviceRepository
+) {
+    operator fun invoke(): StateFlow<List<PeerDevice>> = repository.knownPeers
+}
+
 class ObserveBleTransportStatusUseCase(
     private val repository: BleRadioRepository
 ) {
@@ -80,12 +86,14 @@ class SendDirectMessageUseCase(
         destinationNodeId: String,
         payload: String,
         messageType: MessageType,
-        priority: MessagePriority
+        priority: MessagePriority,
+        queueIfOffline: Boolean = true
     ): AppResult<AntMessage> = protocolEngine.sendDirectMessage(
         destinationNodeId = destinationNodeId,
         textPayload = payload,
         messageType = messageType,
-        priority = priority
+        priority = priority,
+        queueIfOffline = queueIfOffline
     )
 }
 
@@ -94,4 +102,14 @@ class RetryFailedMessageUseCase(
 ) {
     operator fun invoke(messageId: String): AppResult<Unit> =
         protocolEngine.retryFailedMessage(messageId)
+}
+
+class ClearLocalStorageUseCase(
+    private val messageRepository: MessageRepository,
+    private val deviceRepository: DeviceRepository,
+    private val clearRelayQueueAction: () -> Unit = {}
+) {
+    fun clearMessages() = messageRepository.clearAllMessages()
+    fun clearKnownPeers() = deviceRepository.clearKnownPeers()
+    fun clearRelayQueue() = clearRelayQueueAction()
 }

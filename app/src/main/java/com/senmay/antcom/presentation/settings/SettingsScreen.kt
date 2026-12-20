@@ -136,7 +136,7 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Allowed hop budget (${ProtocolConstants.MIN_TTL}–${ProtocolConstants.MAX_TTL})",
+                            text = "Allowed hop budget (${ProtocolConstants.MIN_TTL}–${ProtocolConstants.MAX_TTL}; >=2 enables relay)",
                             style = MaterialTheme.typography.bodySmall,
                             color = SecondarySlate
                         )
@@ -196,6 +196,42 @@ fun SettingsScreen(
                     Switch(
                         checked = settings.preferEmergencyPriority,
                         onCheckedChange = viewModel::onEmergencyPriorityToggled,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = PureWhite,
+                            checkedTrackColor = ElectricBlue,
+                            uncheckedThumbColor = SecondarySlate,
+                            uncheckedTrackColor = ElevatedNavy
+                        )
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = SubtleBorder)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Relay Foundation (Experimental)",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "Store-and-forward packets for neighboring nodes (TTL>1, dedup & loop guard).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SecondarySlate
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = settings.relayEnabled,
+                        onCheckedChange = viewModel::onRelayEnabledToggled,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = PureWhite,
                             checkedTrackColor = ElectricBlue,
@@ -278,6 +314,60 @@ fun SettingsScreen(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = SecondarySlate)
                 ) {
                     Text("Open Android App Permission Settings")
+                }
+            }
+        }
+
+        item {
+            AntComCard {
+                SectionHeader(
+                    title = "Local Storage (Room SQLite)",
+                    trailing = {
+                        StatusBadge(label = "Stage D Active", tone = StatusTone.OPERATIONAL)
+                    }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                KeyValueRow(
+                    label = "Persisted Peers",
+                    value = "${state.storageStats.persistedPeerCount}",
+                    valueColor = CyanAccent,
+                    monospaceValue = true
+                )
+                KeyValueRow(
+                    label = "Stored Messages",
+                    value = "${state.storageStats.persistedMessageCount}",
+                    monospaceValue = true
+                )
+                KeyValueRow(
+                    label = "Pending Outbox",
+                    value = "${state.storageStats.pendingOutboxCount}",
+                    monospaceValue = true
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = viewModel::onClearMessages,
+                        enabled = state.storageStats.persistedMessageCount > 0,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, AlertRed.copy(alpha = 0.55f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertRed)
+                    ) {
+                        Text("Clear Messages")
+                    }
+                    OutlinedButton(
+                        onClick = viewModel::onClearKnownPeers,
+                        enabled = state.storageStats.persistedPeerCount > 0,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, SubtleBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = SecondarySlate)
+                    ) {
+                        Text("Clear Peers")
+                    }
                 }
             }
         }

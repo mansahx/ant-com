@@ -1,8 +1,8 @@
 # ANT-COM — Adaptive Network Communication
 
-**ANT-COM** is an experimental, decentralized offline communication research prototype for Android smartphones. It explores how consumer mobile devices can discover nearby peers and exchange messages over **Bluetooth Low Energy (BLE)** without relying on internet connectivity, Wi-Fi infrastructure, or cellular networks — targeting disaster response and emergency communication scenarios.
+**ANT-COM** is an experimental, decentralized offline communication research prototype for Android smartphones. It explores how consumer mobile devices can discover nearby peers and exchange verifiable messages over **Bluetooth Low Energy (BLE)** without relying on internet connectivity, Wi-Fi infrastructure, or cellular networks — targeting disaster response and emergency communication scenarios.
 
-> **Research Prototype Notice:** ANT-COM is **not** a conventional consumer chat application. Its core engineering goal is investigating cooperative neighbor discovery, reliable ACK-verified message exchange, and future decentralized store-and-forward / multi-hop relay protocols.
+> **Research Prototype Notice:** ANT-COM is **not** a conventional consumer chat application. Its core engineering goal is investigating cooperative neighbor discovery, reliable ACK-verified packet delivery, persistent local storage, and deterministic store-and-forward relaying when conventional infrastructure is unavailable.
 
 ---
 
@@ -13,25 +13,39 @@
 | **Application Name** | ANT-COM (Adaptive Network Communication) |
 | **Developer** | Ibramansah |
 | **Application ID** | `com.senmay.antcom` |
-| **Current Version** | `0.3.0` (Stage C — Communication Protocol & Explicit ACK Verification) |
-| **Platform** | Android (Minimum SDK API 26 / Android 8.0 Oreo) |
+| **Current Version** | `0.5.0` (Stages A–E Baseline) |
+| **Platform** | Android (`minSdk = 26`, `compileSdk = 36`, `targetSdk = 36`) |
 | **Primary Language** | Kotlin |
-| **UI Framework** | Jetpack Compose + Material 3 (Dark-First Tactical Dashboard) |
-| **Architecture** | Clean Layered MVVM + Repository Pattern + Kotlin Coroutines & Flow |
+| **UI Framework** | Jetpack Compose + Material 3 (Dark-First Technical Dashboard) |
+| **Architecture** | Layered Clean MVVM + Repository Pattern + Kotlin Coroutines & Flow |
+| **Persistence** | AndroidX Room `2.8.5` (SQLite `v2` with `MIGRATION_1_2`) + KSP `2.3.6` |
+| **Build Tooling** | Gradle `9.3.1` (Kotlin DSL) + AGP `9.0.1` (Built-in Kotlin) |
 
 ---
 
-## Current Milestone Status
+## Milestone Status
 
-| Stage | Milestone | Status |
-| :---: | :--- | :--- |
-| **Stage A** | Application Foundation (Gradle, Manifest, Permissions, Theme, Navigation, 5 Screens, Reusable UI) | **Completed (v0.1.0)** |
-| **Stage B** | Bluetooth Low Energy Foundation (Advertising, Scanning, GATT Server/Client, Connection Lifecycle) | **Completed (v0.2.0)** |
-| **Stage C** | Binary Communication Protocol (CRC-32 Framing, MTU Chunking, Message IDs, TTL, Priority, Explicit ACK) | **Completed (v0.3.0)** |
-| **Stage D** | Local Persistence Layer (Room Database for Peers, Messages, Outbox, Delivery Audit Log) | Planned |
-| **Stage E** | Decentralized Relay Foundation (Duplicate Filtering, TTL Decrement, Store-and-Forward) | Planned (Architecture only) |
+| Stage | Milestone | Version | Status |
+| :---: | :--- | :---: | :--- |
+| **Stage A** | Application Foundation (Gradle, API 26–36 BLE Permissions, Dark Material 3 Theme, 5-Tab Navigation, Real Hardware Diagnostics) | `v0.1.0` | **Completed** |
+| **Stage B** | Bluetooth Low Energy Foundation (Dual-Role Advertising & Scanning, GATT Server/Client, MTU `517`B, `connectedDevice` Foreground Service) | `v0.2.0` | **Completed (2-Device RF Verified)** |
+| **Stage C** | Binary Communication Protocol (`CRC-32` Integrity, MTU Chunking/Reassembly, Serialized GATT Queues, Full-Duplex Beacon, Explicit Receiver `ACK`) | `v0.3.0` | **Completed** |
+| **Stage D** | Local Storage with Room Database (`peers`, `messages`, `seen_packets`, Crash Recovery, Priority Offline Outbox Auto-Flush) | `v0.4.0` | **Completed** |
+| **Stage E** | Decentralized Relay Foundation (Deterministic TTL Decrement, Duplicate Filtering, Loop Guard, Room `relay_queue` Store-and-Forward, End-to-End `ACK` Relay) | `v0.5.0` | **Experimental Foundation (Pending 3-Device RF Test)** |
 
-> **Engineering Integrity Guarantee:** ANT-COM never fabricates nearby Bluetooth peers, never simulates GATT connections, and never marks a message as delivered without an explicit receiver acknowledgment (ACK).
+> **Engineering Integrity Guarantee:**
+> - ANT-COM **never** fabricates nearby Bluetooth peers or simulates GATT connections.
+> - Outbound messages **only** transition to `ACKNOWLEDGED` after receiving a valid `CRC-32` `ACK` frame originating from the genuine `destinationId`.
+> - Multi-hop relaying is clearly marked **Experimental** pending physical 3-device RF validation. Adaptive routing / Q-Learning is intentionally deferred.
+
+---
+
+## Key Technical Highlights
+
+- **Dual-Role BLE Transport (`core/bluetooth/`):** Advertises a 128-bit ANT-COM Service UUID (`7A9C0001-4E54-434F-4D30-53454E4D4159`) in the primary legacy packet alongside a compact 16-bit Service Data scan response (`0xAC01`) carrying the 32-bit binary Node ID and alias, paired with serialized GATT Client writes and GATT Server notifications (`517`B MTU negotiation).
+- **Binary Wire Protocol & Explicit ACK (`core/protocol/`):** Big-endian binary frame (`40B` header + payload up to `1024B` + `4B` `CRC-32`) carrying `messageId` (16B UUID), `senderId`, `destinationId`, UTC timestamp, `MessageType` (`DATA`, `ACK`, `BEACON`, `EMERGENCY`), `MessagePriority`, and `TTL` (`1..16`), plus automatic MTU chunking and out-of-order reassembly.
+- **Offline-First Persistence (`core/database/`):** Room SQLite `v2` (`antcom_database`) with four tables (`peers`, `messages`, `seen_packets`, `relay_queue`), non-destructive `MIGRATION_1_2`, crash/restart outbox recovery, and priority-ordered outbox auto-flush upon peer reconnection.
+- **Deterministic Relay Foundation (`core/relay/`):** Bounded store-and-forward queue (`EMERGENCY -> HIGH -> NORMAL -> LOW`), strict TTL check/decrement (`ttl <= 1` dropped), persisted `messageId` deduplication, ingress/visited neighbor loop prevention, and end-to-end `ACK` forwarding.
 
 ---
 
@@ -40,36 +54,42 @@
 ```mermaid
 flowchart TB
     subgraph Presentation["Presentation Layer (Jetpack Compose + Material 3)"]
-        Dashboard["Dashboard Screen"]
-        Devices["Devices Screen"]
-        Messages["Messages Screen"]
-        Network["Network Screen"]
-        Settings["Settings Screen"]
+        Dashboard["Dashboard"]
+        Devices["Devices"]
+        Messages["Messages"]
+        Network["Network"]
+        Settings["Settings"]
     end
 
-    subgraph Domain["Domain Layer (Pure Kotlin Models & Use Cases)"]
+    subgraph Domain["Domain Layer (Models, Repositories, Use Cases)"]
         UseCases["Use Cases & Contracts"]
         Models["Domain Entities (Node, Peer, Message, Telemetry)"]
         RepoIf["Repository Interfaces"]
     end
 
-    subgraph Data["Data Layer (Repositories & Local Sources)"]
+    subgraph Data["Data Layer (Repositories & Room Adapters)"]
         Repos["Repository Implementations"]
-        Local["Local Preferences / Future Room DB"]
+        Local["Room Local Data Sources & Node Preferences"]
     end
 
-    subgraph Core["Core Platform & Protocol Layer"]
-        BLE["core/bluetooth (Capability, Permissions, Stage B GATT)"]
-        Proto["core/protocol (Frame Contract, Types, Priorities)"]
-        DB["core/database (Stage D Room Schema Contract)"]
-        Common["core/common (Node ID, Time, Result)"]
+    subgraph Core["Core Platform, Protocol & Relay Layer"]
+        BLE["core/bluetooth (Scanner, Advertiser, GATT Server/Client, FGS)"]
+        Proto["core/protocol (Binary CRC-32 Codec, MTU Framer, ACK Engine)"]
+        Relay["core/relay (TTL, Dedup, Loop Guard, Store-and-Forward)"]
+        DB["core/database (Room v2: peers, messages, seen_packets, relay_queue)"]
+        Common["core/common (Node ID Generator, TimeProvider, AppResult)"]
     end
 
     Presentation --> Domain
     Domain --> RepoIf
     Repos -. implements .-> RepoIf
     Repos --> Local
-    Repos --> Core
+    Local --> DB
+    Repos --> BLE
+    Proto --> BLE
+    Proto --> Relay
+    Relay --> Local
+    Repos --> Common
 ```
 
 ---
@@ -78,65 +98,55 @@ flowchart TB
 
 ```text
 ant-com/
-├── docs/
-│   ├── PRD.md                       # Product Requirements Document
-│   ├── SYSTEM_ARCHITECTURE.md       # Layered architecture & design decisions
-│   ├── FLOWCHART.md                 # System, permission, BLE, and relay flowcharts
-│   ├── TECHNICAL_SPECIFICATION.md   # Wire protocol, BLE GATT, Room schema, SDK specs
-│   └── DEVELOPMENT_ROADMAP.md       # Phased Stages A–E engineering plan
 ├── app/
-│   └── src/main/java/com/senmay/antcom/
-│       ├── core/
-│       │   ├── bluetooth/           # Real BLE capability/permission inspection & Stage B contracts
-│       │   ├── protocol/            # Packet header, message types, priorities, delivery states
-│       │   ├── database/            # Stage D Room schema contract
-│       │   └── common/              # Local node identity, time provider, result wrappers
-│       ├── data/
-│       │   ├── local/               # Local node preference storage
-│       │   ├── model/               # Data layer models
-│       │   └── repository/          # Repository implementations backed by real device telemetry
-│       ├── domain/
-│       │   ├── model/               # Domain models
-│       │   ├── repository/          # Repository contracts
-│       │   └── usecase/             # Application use cases
-│       ├── presentation/
-│       │   ├── components/          # Reusable Material 3 technical dashboard components
-│       │   ├── dashboard/           # Local node & radio readiness overview
-│       │   ├── devices/             # BLE peer discovery & connection management UI
-│       │   ├── messages/            # Message queue & ACK-verified delivery log UI
-│       │   ├── network/             # Topology canvas & relay telemetry UI
-│       │   ├── settings/            # Node alias, permissions & hardware diagnostics
-│       │   ├── navigation/          # 5-tab navigation graph & bottom bar
-│       │   └── theme/               # Dark-first ANT-COM Material 3 palette & typography
-│       ├── di/                      # Lightweight manual AppContainer
-│       ├── AntComApplication.kt
-│       └── MainActivity.kt
+│   ├── src/main/java/com/senmay/antcom/
+│   │   ├── core/
+│   │   │   ├── bluetooth/       # BLE capability/permissions, scanner, advertiser, GATT Server/Client, FGS
+│   │   │   ├── common/          # NodeIdGenerator, TimeProvider, AppResult
+│   │   │   ├── database/        # Room v2 AntComDatabase, MIGRATION_1_2, Entities, DAOs, TypeConverters
+│   │   │   ├── protocol/        # Binary CRC-32 PacketCodec, MTU Framer/Reassembler, ACK ProtocolEngine
+│   │   │   └── relay/           # Deterministic RelayEngine, neighbor table, store-and-forward models
+│   │   ├── data/
+│   │   │   ├── local/           # SharedPreferences node config, Room data sources & mappers
+│   │   │   ├── model/           # Local node configuration models
+│   │   │   └── repository/      # SystemStatus, Device, BleRadio, Message, Network, Settings repos
+│   │   ├── domain/
+│   │   │   ├── model/           # Domain entities & telemetry models
+│   │   │   ├── repository/      # Repository contracts
+│   │   │   └── usecase/         # Focused application use cases
+│   │   ├── presentation/
+│   │   │   ├── components/      # Reusable Material 3 tactical dashboard components
+│   │   │   ├── dashboard/       # Local node identity, hardware diagnostics & live metrics
+│   │   │   ├── devices/         # BLE radio control deck, live peers & Room known peer registry
+│   │   │   ├── messages/        # Direct & offline outbox composer, ACK RTT latency & packet ledger
+│   │   │   ├── network/         # Topology radar canvas & Stage E relay telemetry/toggle
+│   │   │   ├── settings/        # Node alias, TTL/priority/relay config, permissions & Room stats
+│   │   │   ├── navigation/      # 5-tab navigation graph & dark bottom bar
+│   │   │   └── theme/           # Dark-first ANT-COM Material 3 palette & typography
+│   │   ├── di/                  # Lightweight manual AppContainer
+│   │   ├── AntComApplication.kt
+│   │   └── MainActivity.kt
+│   └── src/test/java/com/senmay/antcom/   # 40 JVM unit tests (BLE codecs, CRC-32, MTU, ACK, Room, 3-node relay)
+├── gradle/
+│   └── libs.versions.toml
+├── build.gradle.kts
+├── settings.gradle.kts
 └── README.md
 ```
 
 ---
 
-## Engineering Documentation
-
-1. [Product Requirements Document](docs/PRD.md)
-2. [System Architecture](docs/SYSTEM_ARCHITECTURE.md)
-3. [System Flowcharts](docs/FLOWCHART.md)
-4. [Technical Specification](docs/TECHNICAL_SPECIFICATION.md)
-5. [Development Roadmap](docs/DEVELOPMENT_ROADMAP.md)
-
----
-
-## Building the Project
+## Building & Testing
 
 ### Prerequisites
 - Android SDK (API 36 platform & build-tools, `ANDROID_HOME` configured)
-- JDK 17+ (verified with JDK 24 & Gradle 9.3.1)
-- Android Studio (latest stable supporting AGP 9.0+)
+- JDK 17+ (verified on JDK 24 with Gradle `9.3.1` & AGP `9.0.1`)
+- Android Studio supporting AGP `9.0+`
 
-### Commands (PowerShell)
+### Commands (Windows PowerShell)
 
 ```powershell
-# Run JVM unit tests
+# Run all 40 JVM unit tests
 .\gradlew.bat :app:testDebugUnitTest
 
 # Build Debug APK
@@ -145,4 +155,3 @@ ant-com/
 
 The debug APK is generated at:
 `app/build/outputs/apk/debug/app-debug.apk`
-

@@ -8,15 +8,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.senmay.antcom.domain.model.PeerConnectionState
 import com.senmay.antcom.domain.model.PeerDevice
+import com.senmay.antcom.domain.model.RelayEngineState
 import com.senmay.antcom.presentation.components.AntComCard
 import com.senmay.antcom.presentation.components.KeyValueRow
 import com.senmay.antcom.presentation.components.SectionHeader
@@ -60,6 +68,13 @@ fun NetworkScreen(
     val telemetry = state.telemetry
     val hw = state.hardwareState
 
+    val relayBadgeTone = when (telemetry.relayEngineState) {
+        RelayEngineState.EXPERIMENTAL_ACTIVE,
+        RelayEngineState.ACTIVE -> StatusTone.INFO
+        RelayEngineState.DISABLED -> StatusTone.NEUTRAL
+        RelayEngineState.STANDBY_STAGE_E -> StatusTone.WARNING
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -88,7 +103,7 @@ fun NetworkScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Plots real local and observed BLE neighbors from Stage B discovery. Green links indicate verified GATT connections; multi-hop forwarding activates in Stage E.",
+                    text = "Plots real local and observed BLE neighbors. Green links indicate verified GATT sessions eligible for Stage E store-and-forward relaying.",
                     style = MaterialTheme.typography.bodySmall,
                     color = SecondarySlate
                 )
@@ -98,12 +113,49 @@ fun NetworkScreen(
         item {
             AntComCard {
                 SectionHeader(
-                    title = "Relay & Store-and-Forward Telemetry",
+                    title = "Relay & Store-and-Forward Engine",
                     trailing = {
-                        StatusBadge(label = telemetry.relayEngineState.label, tone = StatusTone.WARNING)
+                        StatusBadge(label = telemetry.relayEngineState.label, tone = relayBadgeTone)
                     }
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Deterministic Relay Foundation",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "Forward non-local packets with TTL>1, duplicate filtering, and Room store-and-forward.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SecondarySlate
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = state.isRelayEnabled,
+                        onCheckedChange = viewModel::onRelayEnabledChanged,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = PureWhite,
+                            checkedTrackColor = ElectricBlue,
+                            uncheckedThumbColor = SecondarySlate,
+                            uncheckedTrackColor = ElevatedNavy
+                        )
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = SubtleBorder)
                 Spacer(modifier = Modifier.height(8.dp))
+
                 KeyValueRow(
                     label = "Local Node ID",
                     value = telemetry.localNodeId,
@@ -111,18 +163,34 @@ fun NetworkScreen(
                     monospaceValue = true
                 )
                 KeyValueRow(
-                    label = "Multi-Hop Routing",
-                    value = if (telemetry.multiHopAvailable) "Active" else "Not Yet Implemented",
+                    label = "Multi-Hop RF Status",
+                    value = if (telemetry.multiHopAvailable) {
+                        "Validated"
+                    } else {
+                        "Experimental (Pending 3-Phone RF Test)"
+                    },
                     valueColor = StandbyAmber
                 )
                 KeyValueRow(
-                    label = "Duplicate Detection Cache",
-                    value = "${telemetry.duplicateCacheSize} IDs",
+                    label = "Store-and-Forward Queue",
+                    value = "${telemetry.relayQueueCount} frame(s)",
+                    valueColor = if (telemetry.relayQueueCount > 0) CyanAccent else PureWhite,
                     monospaceValue = true
                 )
                 KeyValueRow(
-                    label = "Store-and-Forward Queue",
-                    value = "${telemetry.queuedMessageCount} packets",
+                    label = "Relayed Hops Forwarded",
+                    value = "${telemetry.relayedHopsCount}",
+                    valueColor = if (telemetry.relayedHopsCount > 0) OperationalGreen else PureWhite,
+                    monospaceValue = true
+                )
+                KeyValueRow(
+                    label = "Duplicate Cache / Dropped",
+                    value = "${telemetry.duplicateCacheSize} IDs • ${telemetry.droppedDuplicateCount} dropped",
+                    monospaceValue = true
+                )
+                KeyValueRow(
+                    label = "Expired TTL Dropped",
+                    value = "${telemetry.droppedExpiredTtlCount}",
                     monospaceValue = true
                 )
                 KeyValueRow(
@@ -130,12 +198,25 @@ fun NetworkScreen(
                     value = "${telemetry.defaultTtl} hop(s)",
                     monospaceValue = true
                 )
+
+                if (telemetry.relayQueueCount > 0) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = viewModel::onClearRelayQueue,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, SubtleBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = SecondarySlate)
+                    ) {
+                        Text("Clear Buffered Relay Queue")
+                    }
+                }
             }
         }
 
         item {
             AntComCard {
-                SectionHeader(title = "Stage C Packet Header Contract")
+                SectionHeader(title = "Protocol Frame & Relay Pipeline")
                 Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -159,7 +240,7 @@ fun NetworkScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 StageNoticeCard(
                     title = "Research Scope Guardrail",
-                    message = "Adaptive swarm routing and Q-Learning remain deferred until single-hop BLE transport (Stage B), ACK protocol (Stage C), Room persistence (Stage D), and deterministic relay (Stage E) are empirically validated."
+                    message = "Stage E implements deterministic store-and-forward relaying (TTL decrement, duplicate detection, loop prevention, and end-to-end ACK forwarding). Q-Learning and adaptive routing remain intentionally excluded pending 3-device physical RF validation."
                 )
             }
         }
@@ -295,15 +376,13 @@ private fun NodeTopologyCanvas(
 }
 
 private val PROTOCOL_FIELDS = listOf(
-    "VERSION (1B)",
-    "MESSAGE_ID (UUID)",
+    "CRC-32",
+    "MESSAGE_ID (16B)",
     "SENDER_ID",
     "DEST_ID",
-    "TIMESTAMP (UTC)",
-    "TYPE (DATA/ACK/EMG)",
-    "PRIORITY (0–3)",
-    "TTL (1–16)",
-    "PAYLOAD",
-    "ACK_VERIFY"
+    "TTL DECREMENT",
+    "DEDUP CACHE",
+    "LOOP GUARD",
+    "STORE & FORWARD",
+    "END-TO-END ACK"
 )
-
